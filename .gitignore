@@ -1,1 +1,5 @@
 requirements.md
+.DS_Store
+.vscode
+build
+.env
