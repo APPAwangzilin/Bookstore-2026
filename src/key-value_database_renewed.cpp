@@ -5,6 +5,9 @@
 #include<utility>
 #include<cassert>
 #include<algorithm>
+#include<vector>
+#include<string>
+#include<iostream>
 struct File{
     static const off_t aLgn=4096;
     alignas(aLgn) inline static char buf[aLgn];
@@ -43,19 +46,16 @@ struct File{
         return ptr;
     }
     void copy(off_t tar,off_t src,size_t len){
-        while(len){
-            read(src);
-            write(tar);
-            src+=aLgn;
-            tar+=aLgn;
-            len-=aLgn;
-        }
+        char* temp=new char[len];
+        ::pread(fd,temp,len,src);
+        ::pwrite(fd,temp,len,tar);
+        delete[] temp;
     }
 };
 template<class val_t>
 struct HashTable:File{
     const int buc_sz,key_sz,value_sz=sizeof(val_t);
-    HashTable(int cnt,int len):File("./data/pos.dat",cnt*aLgn)
+    HashTable(int cnt,int len):File("./pos.dat",cnt*aLgn)
         ,buc_sz(cnt),key_sz(len){}
     int Hash(const unsigned char *info){
         unsigned long long temp=257;
@@ -92,19 +92,29 @@ struct HashTable:File{
     }
 };
 struct parallelVector:File{
-    const int value_sz;
+    const int value_sz,base_cnt;
+    const off_t base_sz;
+    off_t used_sz;
     struct info{
         off_t st,ed,sz;
     };
+    parallelVector(int cnt,int len,int ori_sz):File("./val.dat",cnt*aLgn),value_sz(len),base_cnt(cnt),base_sz(ori_sz){
+        off_t* temp=(off_t*)bt_read(0,sizeof(off_t));
+        used_sz=std::max(base_sz,*temp);
+        delete[] temp;
+    }
+    ~parallelVector(){
+        bt_write(0,sizeof(off_t),&used_sz);
+    }
     info alloc(int len){
-        info pos(sz,sz,len*aLgn);
-        append(len*aLgn);
+        info pos(used_sz,used_sz,len*base_sz);
+        used_sz+=len*base_sz;
+        if(used_sz>sz)append(base_cnt*aLgn);
         return pos;
     }
-    parallelVector(int len):File("./data/val.dat",0),value_sz(len){}
     info push_back(info pos,const void *dat,size_t len){
         if(pos.st+pos.sz-pos.ed<len){
-            info nw_pos=alloc(std::max(1ll,pos.sz/aLgn*2));
+            info nw_pos=alloc(std::max((off_t)1,pos.sz/base_sz*2));
             nw_pos.ed+=pos.ed-pos.st;
             copy(nw_pos.st,pos.st,pos.ed-pos.st);
             pos=nw_pos;
@@ -122,11 +132,16 @@ struct parallelVector:File{
         return pos;
     }
 };
-std::vector<int>arrange(const void* dat,off_t len){
+std::pair<std::vector<int>,bool>arrange(const void* dat,off_t len){
+    if(len==0){
+        delete[] (char*)dat;
+        return {std::vector<int>(),0};
+    }
     std::vector<int>arr,ans;
     int sz=len/sizeof(int);
     arr.resize(sz);
-    memcpy(arr.begin(),dat,len);
+    memcpy(arr.data(),dat,len);
+    delete[] (char*)dat;
     std::stable_sort(arr.begin(),arr.end(),[](int a,int b){
         return (a<0?~a:a)<(b<0?~b:b);
     });
@@ -134,12 +149,13 @@ std::vector<int>arrange(const void* dat,off_t len){
         return a==b||a==~b;
     }).base();p!=arr.end();p++)
         if(*p>=0)ans.push_back(*p);
-    return ans;
+    return {ans,ans.size()!=arr.size()};
 }
-HashTable<parallelVector::info>A(200000,65);
-parallelVector B(sizeof(int));
-std::vector<int>C;
+HashTable<parallelVector::info>A(8192,65);
+parallelVector B(8192,sizeof(int),64);
 int main(){
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
     int n;std::cin>>n;
     while(n--){
         std::string op,id;
@@ -147,16 +163,22 @@ int main(){
         if(op=="find"){
             auto [B_pos,A_pos]=A.get(id.c_str(),0);
             if(A_pos<0){
-                cout<<"null"<<endl;
+                std::cout<<"null\n";
                 continue;
             }
             auto [ptr,len]=B.get(B_pos);
-            C=arrange(ptr,len);
-            if(C.empty())cout<<"null";
-            else for(auto p:C)cout<<p<<' ';
-            cout<<endl;
-            B_pos=B.rewrite(B_Pos,C.begin(),sizeof(int)*C.size());
-            A.bt_write(A_pos,sizeof(B_pos),&B_pos);
+            auto [C,dirty]=arrange(ptr,len);
+            if(C.empty())std::cout<<"null";
+            else for(int i=0;i<C.size();i++){
+                std::cout<<C[i];
+                if(i+1!=C.size())
+                    std::cout<<' ';
+            }
+            std::cout<<'\n';
+            if(dirty){
+                B_pos=B.rewrite(B_pos,C.data(),sizeof(int)*C.size());
+                A.bt_write(A_pos,sizeof(B_pos),&B_pos);
+            }
             continue;
         }
         int val,flg=(op=="insert");std::cin>>val;
@@ -168,4 +190,5 @@ int main(){
     }
     return 0;
 }
-// g++-16 -Wall -Wextra -Wshadow -Wconversion -std=c++23 -fsanitize=address,undefined -o Bookstore-2026/code Bookstore-2026/src/key-value_database_renewed.cpp
+// cd Bookstore-2026
+// g++-16 -Wall -Wextra -Wshadow -Wconversion -std=c++23 -fsanitize=address,undefined -o code src/key-value_database_renewed.cpp
