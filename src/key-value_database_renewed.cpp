@@ -7,7 +7,30 @@
 #include<algorithm>
 #include<vector>
 #include<string>
-#include<iostream>
+#include<cstdio>
+#include<cctype>
+namespace readin{
+    char buf[1<<18],*p1,*p2;
+    #define gc() (p1==p2&&(p2=(p1=buf)+fread(buf,1,1<<18,stdin),p1==p2)?0:*p1++)
+    char ch;
+    void readstr(char*ptr){
+        do ch=gc();
+        while(ch==' '||ch=='\n'||ch=='\r'||ch=='\0'||ch==EOF);
+        while(ch!=' '&&ch!='\n'&&ch!='\r'&&ch!='\0'&&ch!=EOF){
+            *ptr++=ch;
+            ch=gc();
+        }
+        *ptr='\0';
+    }
+    int readint(){
+        int x=0,neg=0;
+        while(!isdigit(ch=gc()))
+            neg|=(ch=='-');
+        do x=x*10+ch-'0';
+        while(isdigit(ch=gc()));
+        return neg?-x:x;
+    }
+}
 struct File{
     static const off_t aLgn=4096;
     alignas(aLgn) inline static char buf[aLgn];
@@ -23,7 +46,7 @@ struct File{
             struct stat st{};
             ::fstat(fd,&st);
             sz=st.st_size;
-            assert(sz%aLgn==0);
+            assert(!(sz%aLgn));
         }
     }
     void read(off_t pos){
@@ -78,7 +101,7 @@ struct HashTable:File{
                     bt_write(pos*aLgn+ofst,len+value_sz,buf+ofst);
                     return {df_val,pos*aLgn+ofst+len};
                 }
-                if(std::strcmp(buf+ofst,key)==0){
+                if(!std::strcmp(buf+ofst,key)){
                     std::memcpy(&temp,buf+ofst+idx,value_sz);
                     if(wt)bt_write(pos*aLgn+ofst+idx,value_sz,&df_val);
                     return {temp,pos*aLgn+ofst+idx};
@@ -101,7 +124,7 @@ struct parallelVector:File{
     parallelVector(int cnt,int len,int ori_sz):File("./val.dat",cnt*aLgn),value_sz(len),base_cnt(cnt),base_sz(ori_sz){
         off_t* temp=(off_t*)bt_read(0,sizeof(off_t));
         used_sz=std::max(base_sz,*temp);
-        delete[] temp;
+        delete[] (char*)temp;
     }
     ~parallelVector(){
         bt_write(0,sizeof(off_t),&used_sz);
@@ -133,7 +156,7 @@ struct parallelVector:File{
     }
 };
 std::pair<std::vector<int>,bool>arrange(const void* dat,off_t len){
-    if(len==0){
+    if(!len){
         delete[] (char*)dat;
         return {std::vector<int>(),0};
     }
@@ -154,40 +177,38 @@ std::pair<std::vector<int>,bool>arrange(const void* dat,off_t len){
 HashTable<parallelVector::info>A(8192,65);
 parallelVector B(8192,sizeof(int),64);
 int main(){
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    int n;std::cin>>n;
+    int n=readin::readint();
+    char *op=new char[7],*id=new char[65];
     while(n--){
-        std::string op,id;
-        std::cin>>op>>id;
-        if(op=="find"){
-            auto [B_pos,A_pos]=A.get(id.c_str(),0);
+        readin::readstr(op);
+        readin::readstr(id);
+        if(!std::strcmp("find",op)){
+            auto [B_pos,A_pos]=A.get(id,0);
             if(A_pos<0){
-                std::cout<<"null\n";
+                printf("null\n");
                 continue;
             }
             auto [ptr,len]=B.get(B_pos);
             auto [C,dirty]=arrange(ptr,len);
-            if(C.empty())std::cout<<"null";
-            else for(int i=0;i<C.size();i++){
-                std::cout<<C[i];
-                if(i+1!=C.size())
-                    std::cout<<' ';
-            }
-            std::cout<<'\n';
+            if(C.empty())printf("null");
+            else for(int i=0;i<C.size();i++)
+                printf("%d ",C[i]);
+            printf("\n");
             if(dirty){
                 B_pos=B.rewrite(B_pos,C.data(),sizeof(int)*C.size());
                 A.bt_write(A_pos,sizeof(B_pos),&B_pos);
             }
             continue;
         }
-        int val,flg=(op=="insert");std::cin>>val;
+        int val=readin::readint(),flg=std::strcmp("delete",op);
         if(!flg)val=~val;
-        auto [B_pos,A_pos]=A.get(id.c_str(),flg);
+        auto [B_pos,A_pos]=A.get(id,flg);
         if(A_pos<0)continue;
         B_pos=B.push_back(B_pos,&val,sizeof(int));
         A.bt_write(A_pos,sizeof(B_pos),&B_pos);
     }
+    delete[] op;
+    delete[] id;
     return 0;
 }
 // cd Bookstore-2026
