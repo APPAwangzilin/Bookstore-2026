@@ -69,6 +69,7 @@ struct File{
         return ptr;
     }
     void copy(off_t tar,off_t src,size_t len){
+        if(!len)return;
         char* temp=new char[len];
         ::pread(fd,temp,len,src);
         ::pwrite(fd,temp,len,tar);
@@ -85,7 +86,7 @@ struct HashTable:File{
         while(*info)temp=(temp^(*info++))*1099511628211ull;
         return temp%buc_sz;
     }
-    std::pair<val_t,off_t> get(const char *key,bool auto_create=1,val_t df_val={0,0,0},bool wt=0){
+    std::pair<val_t,off_t> get(const char *key,bool auto_create=1,val_t df_val={},bool wt=0){
         int pos=Hash((const unsigned char*)key);
         while(true){
             read(pos*aLgn);
@@ -114,14 +115,16 @@ struct HashTable:File{
         }
     }
 };
+template<int value_sz>
 struct parallelVector:File{
-    const int value_sz,base_cnt;
+    const int base_cnt;
     const off_t base_sz;
     off_t used_sz;
     struct info{
         off_t st,ed,sz;
+        int sorted,tot;
     };
-    parallelVector(int cnt,int len,int ori_sz):File("./val.dat",cnt*aLgn),value_sz(len),base_cnt(cnt),base_sz(ori_sz){
+    parallelVector(int cnt,int ori_sz):File("./val.dat",cnt*aLgn),base_cnt(cnt),base_sz(ori_sz){
         off_t* temp=(off_t*)bt_read(0,sizeof(off_t));
         used_sz=std::max(base_sz,*temp);
         delete[] (char*)temp;
@@ -130,7 +133,7 @@ struct parallelVector:File{
         bt_write(0,sizeof(off_t),&used_sz);
     }
     info alloc(int len){
-        info pos(used_sz,used_sz,len*base_sz);
+        info pos(used_sz,used_sz,len*base_sz,0,0);
         used_sz+=len*base_sz;
         if(used_sz>sz)append(base_cnt*aLgn);
         return pos;
@@ -140,10 +143,11 @@ struct parallelVector:File{
             info nw_pos=alloc(std::max((off_t)1,pos.sz/base_sz*2));
             nw_pos.ed+=pos.ed-pos.st;
             copy(nw_pos.st,pos.st,pos.ed-pos.st);
-            pos=nw_pos;
+            std::memcpy(&pos,&nw_pos,sizeof(off_t)*3);
         }
         bt_write(pos.ed,len,dat);
         pos.ed+=len;
+        pos.tot++;
         return pos;
     }
     std::pair<void*,off_t> get(info pos){
@@ -155,7 +159,7 @@ struct parallelVector:File{
         return pos;
     }
 };
-std::pair<std::vector<int>,bool>arrange(const void* dat,off_t len){
+std::pair<std::vector<int>,bool>arrange(const void* dat,off_t len,int& sorted,int& tot){
     if(!len){
         delete[] (char*)dat;
         return {std::vector<int>(),0};
@@ -165,20 +169,35 @@ std::pair<std::vector<int>,bool>arrange(const void* dat,off_t len){
     arr.resize(sz);
     memcpy(arr.data(),dat,len);
     delete[] (char*)dat;
-    std::stable_sort(arr.begin(),arr.end(),[](int a,int b){
+    if(sorted==tot)return {arr,0};
+    std::stable_sort(arr.begin()+sorted,arr.end(),[](int a,int b){
         return (a<0?~a:a)<(b<0?~b:b);
     });
-    for(auto p=std::unique(arr.rbegin(),arr.rend(),[](int a,int b){
+    auto p=std::unique(arr.rbegin(),arr.rend()-sorted,[](int a,int b){
         return a==b||a==~b;
-    }).base();p!=arr.end();p++)
-        if(*p>=0)ans.push_back(*p);
-    return {ans,ans.size()!=arr.size()};
+    }).base(),q=arr.begin();
+    while(p!=arr.end()){
+        int temp=(*p>=0?*p:~*p);
+        while(q!=arr.begin()+sorted){
+            if(*q<temp)ans.push_back(*q++);
+            else{
+                if(*q==temp)q++;
+                break;
+            }
+        }
+        if(*p>=0)ans.push_back(temp);
+        p++;
+    }
+    while(q!=arr.begin()+sorted)
+        ans.push_back(*q++);
+    sorted=tot=ans.size();
+    return {ans,1};
 }
-HashTable<parallelVector::info>A(8192,65);
-parallelVector B(8192,sizeof(int),64);
+HashTable<parallelVector<sizeof(int)>::info>A(8192,65);
+parallelVector<sizeof(int)>B(8192,64);
 int main(){
     int n=readin::readint();
-    char *op=new char[7],*id=new char[65];
+    char op[7],id[65];
     while(n--){
         readin::readstr(op);
         readin::readstr(id);
@@ -189,7 +208,7 @@ int main(){
                 continue;
             }
             auto [ptr,len]=B.get(B_pos);
-            auto [C,dirty]=arrange(ptr,len);
+            auto [C,dirty]=arrange(ptr,len,B_pos.sorted,B_pos.tot);
             if(C.empty())printf("null");
             else for(int i=0;i<C.size();i++)
                 printf("%d ",C[i]);
@@ -207,8 +226,6 @@ int main(){
         B_pos=B.push_back(B_pos,&val,sizeof(int));
         A.bt_write(A_pos,sizeof(B_pos),&B_pos);
     }
-    delete[] op;
-    delete[] id;
     return 0;
 }
 // cd Bookstore-2026
