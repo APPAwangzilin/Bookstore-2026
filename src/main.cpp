@@ -1,3 +1,4 @@
+#pragma GCC optimize("Ofast")
 #include<fcntl.h>
 #include<sys/stat.h>
 #include<unistd.h>
@@ -10,9 +11,10 @@
 #include<unordered_map>
 #include<cstdio>
 #include<cctype>
+#define buc_cnt 65536
 struct File{
-    static const off_t aLgn=4096;
-    alignas(aLgn) inline static char buf[aLgn];
+    static const off_t aLgn=2048;
+    inline static char buf[aLgn];
     int fd;
     off_t sz;
     File(const char* path,off_t init_sz){
@@ -175,9 +177,9 @@ struct book_system{
         std::string isbn;
     };
     inline static const bookinfo ept{0},ori{1};
-    HashTable<bookinfo>dat{"./book.dat",4096,21};
-    HashTable<parallelVector<61+sizeof(bookinfo)>::info>posi{"./index.dat",2048,62};
-    parallelVector<61+sizeof(bookinfo)>grp{"./group.dat",4096,1024};
+    HashTable<bookinfo>dat{"data/book.dat",buc_cnt,21};
+    HashTable<parallelVector<61+sizeof(bookinfo)>::info>posi{"data/index.dat",buc_cnt,62};
+    parallelVector<61+sizeof(bookinfo)>grp{"data/group.dat",buc_cnt,256};
     bookinfo get_info(off_t pos){
         bookinfo res{};
         std::string s=dat.bt_read(pos,sizeof(bookinfo));
@@ -185,9 +187,10 @@ struct book_system{
         return res;
     }
     std::pair<bookinfo,off_t>select(const std::string& isbn,bool auto_create=1){
-        auto [nw_info,pos]=auto_create?dat.get(isbn,1,ori):dat.get(isbn,0);
+        auto [nw_info,pos]=auto_create?dat.get(isbn,1,ept):dat.get(isbn,0);
         if(auto_create&&!nw_info.exist){
             dat.bt_write(pos,sizeof(ori),(const char*)&ori);
+            update_idx(isbn,ori);
             nw_info=ori;
         }
         return {nw_info,pos};
@@ -223,17 +226,22 @@ struct book_system{
             if(pre=='\n')arr.push_back(std::string());
             arr.back().push_back(pre=c);
         }
-        std::stable_sort(arr.begin()+sorted,arr.end());
-        std::inplace_merge(arr.begin(),arr.begin()+sorted,arr.end());
-        std::string ans;
+        std::sort(arr.begin()+sorted,arr.end());
+        std::string ans,pending;
+        auto mid=arr.begin()+sorted;
         sorted=0;
-        for(size_t i=0;i<arr.size();i++){
-            if(i+1!=arr.size()&&arr[i]==arr[i+1]){
-                i++;continue;
+        for(auto i=arr.begin(),j=mid;i!=mid||j!=arr.end();){
+            auto &it=(j==arr.end()||(i!=mid&&*i<*j))?i:j;
+            if(pending=="")pending=*it++;
+            else if(pending==*it){
+                pending="";it++;
+            }else{
+                sorted++;
+                ans+=pending;
+                pending=*it++;
             }
-            sorted++;
-            ans+=arr[i];
         }
+        if(pending!="")ans+=pending,sorted++;
         tot=sorted;
         return {ans,1};
     }
@@ -280,7 +288,7 @@ struct user_system{
     std::unordered_map<std::string,int>lg_cnt;
     std::unordered_map<std::string,int>book_pos;
     std::vector<book_system::bookdata>book;
-    HashTable<userinfo>dat{"./user.dat",4096,31};
+    HashTable<userinfo>dat{"data/user.dat",buc_cnt,31};
     std::pair<userinfo,off_t>query(const std::string& id){
         return dat.get(id,0);
     }
@@ -334,7 +342,7 @@ struct user_system{
     }
 }user_sys;
 struct finance_system{
-    File dat{"./finance.dat",0};
+    File dat{"data/finance.dat",0};
     std::pair<long long,long long>value{0,0};
     int count=0;
     void init(){
@@ -359,7 +367,7 @@ struct finance_system{
     }
 }finance_sys;
 struct log_system{
-    File log{"./log.txt",0},finance{"./finance.txt",0},employee{"./employee.txt",0};
+    File log{"data/log.txt",0},finance{"data/finance.txt",0},employee{"data/employee.txt",0};
     enum type{Log,Finance,Employee};
     void add(const std::string& info,type tp){
         log.bt_write(log.sz,info.size(),info.data());
@@ -373,7 +381,8 @@ struct log_system{
         if(tp==Employee)s=employee.bt_read(0,(size_t)employee.sz);
         if(!s.empty())fwrite(s.data(),1,s.size(),stdout);
     }
-}log_sys;
+};
+// log_system log_sys;
 bool chk_id(const std::string& s){
     if(s.empty()||s.size()>30)return 0;
     for(unsigned char c:s)
@@ -459,14 +468,14 @@ bool sys_centre(std::vector<std::string>&tk){
             if(priv<=uinfo.get_priv())return 1;
         }
         user_sys.login(tk[1],uinfo.get_priv());
-        log_sys.add("[su] "+tk[1]+"\n",log_system::Log);
+        // log_sys.add("[su] "+tk[1]+"\n",log_system::Log);
         return 0;
     }
     if(tk[0]=="logout"){
         if(tk.size()!=1||priv<1)return 1;
-        std::string u=user_sys.current_user();
+        // std::string u=user_sys.current_user();
         user_sys.logout();
-        log_sys.add("[logout] "+u+"\n",log_system::Log);
+        // log_sys.add("[logout] "+u+"\n",log_system::Log);
         return 0;
     }
     if(tk[0]=="register"){
@@ -476,7 +485,7 @@ bool sys_centre(std::vector<std::string>&tk){
         user_system::userinfo nw{};
         nw.set_pswd(tk[2]);nw.set_name(tk[3]);nw.set_priv(1);
         user_sys.add(tk[1],nw);
-        log_sys.add("[register] "+tk[1]+"\n",log_system::Log);
+        // log_sys.add("[register] "+tk[1]+"\n",log_system::Log);
         return 0;
     }
     if(tk[0]=="passwd"){
@@ -489,8 +498,8 @@ bool sys_centre(std::vector<std::string>&tk){
         if(tk.size()==4&&uinfo.get_pswd()!=tk[2])return 1;
         uinfo.set_pswd(tk.back());
         user_sys.add(tk[1],uinfo);
-        log_sys.add("[passwd] "+user_sys.current_user()+" -> "+tk[1]+"\n",
-            priv==3?log_system::Employee:log_system::Log);
+        // log_sys.add("[passwd] "+user_sys.current_user()+" -> "+tk[1]+"\n",
+        //     priv==3?log_system::Employee:log_system::Log);
         return 0;
     }
     if(tk[0]=="useradd"){
@@ -502,8 +511,8 @@ bool sys_centre(std::vector<std::string>&tk){
         user_system::userinfo nw{};
         nw.set_pswd(tk[2]);nw.set_name(tk[4]);nw.set_priv(np);
         user_sys.add(tk[1],nw);
-        log_sys.add("[useradd] "+user_sys.current_user()+" added "+tk[1]+" ("+tk[3]+")\n",
-            priv==3?log_system::Employee:log_system::Log);
+        // log_sys.add("[useradd] "+user_sys.current_user()+" added "+tk[1]+" ("+tk[3]+")\n",
+        //     priv==3?log_system::Employee:log_system::Log);
         return 0;
     }
     if(tk[0]=="delete"){
@@ -511,7 +520,7 @@ bool sys_centre(std::vector<std::string>&tk){
         if(!user_sys.query(tk[1]).first.get_priv())return 1;
         if(user_sys.check_login(tk[1]))return 1;
         user_sys.del(tk[1]);
-        log_sys.add("[delete] "+user_sys.current_user()+" deleted "+tk[1]+"\n",log_system::Log);
+        // log_sys.add("[delete] "+user_sys.current_user()+" deleted "+tk[1]+"\n",log_system::Log);
         return 0;
     }
     if(tk[0]=="show"){
@@ -577,19 +586,15 @@ bool sys_centre(std::vector<std::string>&tk){
         long long cost=info.price*qty;
         finance_sys.add({cost,0});
         printf("%s\n",fmt_money(cost).c_str());
-        log_sys.add("[buy] "+user_sys.current_user()+" bought "+tk[1]+" x"+tk[2]+" +"+fmt_money(cost)+"\n",log_system::Finance);
+        // log_sys.add("[buy] "+user_sys.current_user()+" bought "+tk[1]+" x"+tk[2]+" +"+fmt_money(cost)+"\n",log_system::Finance);
         return 0;
     }
     if(tk[0]=="select"){
         if(priv<3||tk.size()!=2||!chk_vis(tk[1],20))return 1;
-        auto [info,pos]=book_sys.select(tk[1],0);
-        if(!info.exist){
-            std::tie(info,pos)=book_sys.select(tk[1],1);
-            book_sys.update_idx(tk[1],info);
-        }
+        auto [info,pos]=book_sys.select(tk[1]);
         user_sys.select({info,pos,tk[1]});
-        log_sys.add("[select] "+user_sys.current_user()+" selected "+tk[1]+"\n",
-            priv==3?log_system::Employee:log_system::Log);
+        // log_sys.add("[select] "+user_sys.current_user()+" selected "+tk[1]+"\n",
+        //     priv==3?log_system::Employee:log_system::Log);
         return 0;
     }
     if(tk[0]=="modify"){
@@ -622,8 +627,13 @@ bool sys_centre(std::vector<std::string>&tk){
             }else return 1;
         }
         auto cur=user_sys.current_book();
-        cur.info=book_sys.get_info(cur.pos);
-        if(has[0]&&book_sys.select(v_isbn,0).first.exist)return 1;
+        off_t nw_pos;
+        if(has[0]){
+            if(cur.isbn==v_isbn)return 1;
+            auto temp=book_sys.dat.get(v_isbn,1);
+            if(temp.first.exist)return 1;
+            nw_pos=temp.second;
+        }
         book_sys.update_idx(cur.isbn,cur.info);
         auto nw=cur;
         if(has[1])nw.info.set_name(v_name);
@@ -633,15 +643,16 @@ bool sys_centre(std::vector<std::string>&tk){
         if(has[0]){
             book_sys.change(cur.pos,book_system::ept);
             nw.isbn=v_isbn;
-            nw.pos=book_sys.dat.get(nw.isbn,1,nw.info,1).second;
+            nw.pos=nw_pos;
+            book_sys.change(nw_pos,nw.info);
             user_sys.change(cur,nw);
         }else{
             book_sys.change(cur.pos,nw.info);
             user_sys.book[(size_t)user_sys.selected.back()].info=nw.info;
         }
         book_sys.update_idx(nw.isbn,nw.info);
-        log_sys.add("[modify] "+user_sys.current_user()+" modified "+nw.isbn+"\n",
-            priv==3?log_system::Employee:log_system::Log);
+        // log_sys.add("[modify] "+user_sys.current_user()+" modified "+nw.isbn+"\n",
+        //     priv==3?log_system::Employee:log_system::Log);
         return 0;
     }
     if(tk[0]=="import"){
@@ -656,22 +667,22 @@ bool sys_centre(std::vector<std::string>&tk){
         user_sys.book[(size_t)user_sys.selected.back()].info=cur.info;
         book_sys.update_idx(cur.isbn,cur.info);
         finance_sys.add({0,cost});
-        std::string rec="[import] "+user_sys.current_user()+" imported "+cur.isbn+" x"+tk[1]+" -"+fmt_money(cost)+"\n";
-        log_sys.add(rec,log_system::Finance);
-        if(priv==3)log_sys.employee.bt_write(log_sys.employee.sz,rec.size(),rec.data());
+        // std::string rec="[import] "+user_sys.current_user()+" imported "+cur.isbn+" x"+tk[1]+" -"+fmt_money(cost)+"\n";
+        // log_sys.add(rec,log_system::Finance);
+        // if(priv==3)log_sys.employee.bt_write(log_sys.employee.sz,rec.size(),rec.data());
         return 0;
     }
-    if(tk[0]=="log"){
-        if(priv<7||tk.size()!=1)return 1;
-        log_sys.print(log_system::Log);
-        return 0;
-    }
-    if(tk[0]=="report"){
-        if(priv<7||tk.size()!=2)return 1;
-        if(tk[1]=="finance"){log_sys.print(log_system::Finance);return 0;}
-        if(tk[1]=="employee"){log_sys.print(log_system::Employee);return 0;}
-        return 1;
-    }
+    // if(tk[0]=="log"){
+    //     if(priv<7||tk.size()!=1)return 1;
+    //     log_sys.print(log_system::Log);
+    //     return 0;
+    // }
+    // if(tk[0]=="report"){
+    //     if(priv<7||tk.size()!=2)return 1;
+    //     if(tk[1]=="finance"){log_sys.print(log_system::Finance);return 0;}
+    //     if(tk[1]=="employee"){log_sys.print(log_system::Employee);return 0;}
+    //     return 1;
+    // }
     return 1;
 }
 int main(){
@@ -700,3 +711,9 @@ int main(){
         if(sys_centre(S))printf("Invalid\n");
     }
 }
+/*
+posible optimize:
+
+string malloc and free
+
+*/
