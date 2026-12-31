@@ -177,9 +177,9 @@ struct book_system{
         std::string isbn;
     };
     inline static const bookinfo ept{0},ori{1};
-    HashTable<bookinfo>dat{"data/book.dat",buc_cnt,21};
-    HashTable<parallelVector<61+sizeof(bookinfo)>::info>posi{"data/index.dat",buc_cnt,62};
-    parallelVector<61+sizeof(bookinfo)>grp{"data/group.dat",buc_cnt,256};
+    HashTable<bookinfo>dat{"./book.dat",buc_cnt,21};
+    HashTable<parallelVector<61+sizeof(bookinfo)>::info>posi{"./index.dat",buc_cnt,62};
+    parallelVector<61+sizeof(bookinfo)>grp{"./group.dat",buc_cnt,256};
     bookinfo get_info(off_t pos){
         bookinfo res{};
         std::string s=dat.bt_read(pos,sizeof(bookinfo));
@@ -288,7 +288,7 @@ struct user_system{
     std::unordered_map<std::string,int>lg_cnt;
     std::unordered_map<std::string,int>book_pos;
     std::vector<book_system::bookdata>book;
-    HashTable<userinfo>dat{"data/user.dat",buc_cnt,31};
+    HashTable<userinfo>dat{"./user.dat",buc_cnt,31};
     std::pair<userinfo,off_t>query(const std::string& id){
         return dat.get(id,0);
     }
@@ -342,7 +342,7 @@ struct user_system{
     }
 }user_sys;
 struct finance_system{
-    File dat{"data/finance.dat",0};
+    File dat{"./finance.dat",0};
     std::pair<long long,long long>value{0,0};
     int count=0;
     void init(){
@@ -367,7 +367,7 @@ struct finance_system{
     }
 }finance_sys;
 struct log_system{
-    File log{"data/log.txt",0},finance{"data/finance.txt",0},employee{"data/employee.txt",0};
+    File log{"./log.txt",0},finance{"./finance.txt",0},employee{"./employee.txt",0};
     enum type{Log,Finance,Employee};
     void add(const std::string& info,type tp){
         log.bt_write(log.sz,info.size(),info.data());
